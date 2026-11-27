@@ -14,3 +14,6 @@ docs/Manual de usuario - Heroes del Corazon.pdf
 
 # Material de apoyo subido a las evaluaciones (videos, PDF)
 backend/media/
+
+# Copias de seguridad de la base (datos personales y hashes de contraseñas)
+/backups/
