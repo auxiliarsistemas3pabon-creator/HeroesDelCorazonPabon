@@ -190,6 +190,7 @@ Algunas autoevaluaciones traen **material de apoyo** (videos o presentaciones) q
     | **Página completa** | Muestra la página entera. Las diapositivas horizontales abren así. |
 
     Con zoom, recorra la página con las barras de desplazamiento.
+
 6. El botón **Continuar** se habilita cuando **termina el video** o cuando **llega a la última página**. Púlselo: el material queda marcado como **Visto** y la ventana se cierra.
 7. Cuando todo el material diga **Visto**, aparece *"Terminaste el material de apoyo. Ya puedes responder la evaluación."* y debajo el formulario.
 
