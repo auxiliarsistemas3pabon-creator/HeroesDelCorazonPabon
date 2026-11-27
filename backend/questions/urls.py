@@ -10,6 +10,15 @@ from .config_views import (
     EvaluationImportView,
     EvaluationProgramCreateView,
     EvaluationsView,
+    RatingScaleDetailView,
+    RatingScalesView,
+)
+from .material_views import (
+    EvaluationMaterialsView,
+    MaterialCompleteView,
+    MaterialDetailView,
+    MaterialFileView,
+    MaterialOriginalView,
 )
 from .views import (
     CategoryAveragesView,
@@ -33,6 +42,13 @@ urlpatterns = [
     path("questions/evaluations/", EvaluationsView.as_view(), name="question-evaluations"),
     path("questions/evaluations/<int:pk>/", EvaluationDetailView.as_view(), name="question-evaluation"),
     path("questions/evaluations/<int:pk>/programs/", EvaluationProgramCreateView.as_view(), name="question-evaluation-program-create"),
+    path("questions/evaluations/<int:pk>/materials/", EvaluationMaterialsView.as_view(), name="question-evaluation-materials"),
+    path("questions/materials/<int:pk>/", MaterialDetailView.as_view(), name="question-material"),
+    path("questions/materials/<int:pk>/file/", MaterialFileView.as_view(), name="question-material-file"),
+    path("questions/materials/<int:pk>/original/", MaterialOriginalView.as_view(), name="question-material-original"),
+    path("questions/materials/<int:pk>/complete/", MaterialCompleteView.as_view(), name="question-material-complete"),
+    path("questions/rating-scales/",RatingScalesView.as_view(), name="question-rating-scales"),
+    path("questions/rating-scales/<int:pk>/", RatingScaleDetailView.as_view(), name="question-rating-scale"),
     path("questions/categories/", CategoriesView.as_view(), name="question-categories"),
     path("questions/categories/<int:pk>/", CategoryDetailView.as_view(), name="question-category"),
     path("questions/categories/<int:pk>/criteria/", CategoryCriteriaView.as_view(), name="question-category-criteria"),

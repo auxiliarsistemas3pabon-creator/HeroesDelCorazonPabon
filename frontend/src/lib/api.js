@@ -1,10 +1,8 @@
 // Cliente de la API. Las cookies httpOnly viajan solas (credentials) y las
 // peticiones que modifican datos llevan el token CSRF de la cookie `csrftoken`.
-// En producción la API usa el mismo origen del frontend (Render la reenvía al backend).
-// Así las cookies httpOnly de sesión son first-party y no dependen de cookies de terceros.
-// Always call the API through the frontend origin. In local development Vite
-// proxies /api to the Docker backend configured by VITE_API_URL; Render applies
-// the equivalent /api rewrite in production. This keeps auth cookies first-party.
+// La API siempre se llama por el mismo origen del frontend, así las cookies httpOnly de
+// sesión son first-party. En desarrollo Vite reenvía /api al backend local de Django
+// (VITE_API_URL; en la intranet https://localhost:8001 con daphne, ver `.\heroes.ps1 back`).
 const BASE = '/api/v1'
 let csrfTokenValue = ''
 
@@ -72,6 +70,23 @@ async function send(path, { method = 'GET', body } = {}) {
   const data = response.status === 204 ? null : await response.json().catch(() => null)
   if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status, data })
   return data
+}
+
+// Descarga un archivo de la API (ej. un PDF del material) como ArrayBuffer, renovando la sesión una vez si venció.
+export async function apiFile(path) {
+  const get = () => fetch(`${BASE}${path}`, { credentials: 'include' })
+  let response = await get()
+  if (response.status === 401) {
+    await send('/auth/refresh/', { method: 'POST' })
+    response = await get()
+  }
+  if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status, data: null })
+  return response.arrayBuffer()
+}
+
+// URL del archivo para <video src>: el navegador envía las cookies de sesión (mismo origen).
+export function apiUrl(path) {
+  return `${BASE}${path}`
 }
 
 // Punto de entrada para llamar al backend; `path` es relativo a /api/v1. Devuelve el JSON (null en 204).

@@ -1,7 +1,8 @@
 
 import { Component, lazy, Suspense } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
+import { Unauthorized } from './components/Unauthorized'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { LoginPage } from './pages/LoginPage'
 import { APP_BASENAME, isInsideApp } from './lib/appBase'
@@ -17,6 +18,7 @@ const ResultsPage = lazy(() => import('./pages/ResultsPage').then((module) => ({
 const StaffImportPage = lazy(() => import('./pages/StaffImportPage').then((module) => ({ default: module.StaffImportPage })))
 const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage').then((module) => ({ default: module.ChangePasswordPage })))
 const CreateUserPage = lazy(() => import('./pages/CreateUserPage').then((module) => ({ default: module.CreateUserPage })))
+const RatingScalesPage = lazy(() => import('./pages/RatingScalesPage').then((module) => ({ default: module.RatingScalesPage })))
 const UsersAdminPage = lazy(() => import('./pages/UsersAdminPage').then((module) => ({ default: module.UsersAdminPage })))
 
 class PageLoadBoundary extends Component {
@@ -43,44 +45,14 @@ const SUPERADMIN = ['superadmin']
 // Quienes evalúan y se autoevalúan: colaboradores y también el coordinador (boss).
 const COLLABORATORS = ['collaborator', 'boss']
 
-// Inicio de cada rol: jefe/superadmin -> dashboard; colaborador -> evaluar; otro rol -> sin acceso (null).
-function homeFor(role) {
-  if (MANAGERS.includes(role)) return '/dashboard'
-  if (COLLABORATORS.includes(role)) return '/evaluations'
-  return null
-}
-
-// Un rol sin páginas propias (p. ej. `personal`, que nunca debería iniciar sesión) no se redirige: evita un bucle.
-function NoAccess() {
-  return <p role="alert" className="text-sm text-app-muted">Tu cuenta no tiene acceso a esta aplicación.</p>
-}
-
-// Guardia por rol: si alguien escribe o pega a mano una URL que no le corresponde, se le saca automáticamente
-// a su inicio (sin mostrar la página ni un instante). La sesión ya la exige <Layout>; el backend sigue validando.
+// Guardia por rol: si alguien escribe o pega a mano una URL que su rol no tiene, ve "Acceso no autorizado."
+// (sin mostrar la página ni un instante y sin redirigir). La sesión ya la exige <Layout>; el backend sigue validando.
 function RoleRoute({ roles, children }) {
   const { user } = useAuth()
-  if (roles.includes(user.role)) return children
-  const home = homeFor(user.role)
-  return home ? <Navigate to={home} replace /> : <NoAccess />
+  return roles.includes(user.role) ? children : <Unauthorized inline />
 }
 
-// Cualquier ruta desconocida (/index.html, rutas inventadas...) vuelve al inicio de su rol.
-function HomeRedirect() {
-  const { user } = useAuth()
-  const home = homeFor(user.role)
-  return home ? <Navigate to={home} replace /> : <NoAccess />
-}
-
-// Fuera de /admin/ (ver lib/appBase.js): "Acceso no autorizado.".
-function Unauthorized() {
-  return (
-    <main className="flex min-h-dvh items-center justify-center bg-app p-6">
-      <p role="alert" className="text-lg font-semibold text-app">Acceso no autorizado.</p>
-    </main>
-  )
-}
-
-// /login va fuera de <Layout>; las demás rutas autenticadas usan Layout y exigen sesión.
+// /admin/ y /admin/login son las únicas rutas públicas; las demás usan Layout y exigen sesión.
 // y define el menú por rol. Ocultar un enlace NO protege la ruta: los permisos reales los aplica el backend.
 function App() {
   if (!isInsideApp(window.location.pathname)) return <Unauthorized />
@@ -104,13 +76,15 @@ function App() {
             {/* Programar evaluación: Grupales (la de siempre) e Individuales (autoevaluación). */}
             <Route path="/program" element={<RoleRoute roles={MANAGERS}><FormProgramPage key="group" kind="group" /></RoleRoute>} />
             <Route path="/program/individual" element={<RoleRoute roles={MANAGERS}><FormProgramPage key="self" kind="self" /></RoleRoute>} />
+            <Route path="/rating-scales" element={<RoleRoute roles={MANAGERS}><RatingScalesPage /></RoleRoute>} />
             {/* Solo el superadmin carga datos y administra usuarios; el backend lo exige igualmente */}
             <Route path="/staff" element={<RoleRoute roles={SUPERADMIN}><StaffImportPage /></RoleRoute>} />
             <Route path="/users" element={<RoleRoute roles={SUPERADMIN}><UsersAdminPage /></RoleRoute>} />
             <Route path="/users/create" element={<RoleRoute roles={SUPERADMIN}><CreateUserPage /></RoleRoute>} />
             {/* Cualquier usuario con sesión cambia su propia contraseña. */}
             <Route path="/account/password" element={<ChangePasswordPage />} />
-            <Route path="*" element={<HomeRedirect />} />
+            {/* Rutas inexistentes (/index.html, inventadas...): igual que una ruta sin permiso. */}
+            <Route path="*" element={<Unauthorized inline />} />
           </Route>
         </Routes>
         </PageLoadBoundary>

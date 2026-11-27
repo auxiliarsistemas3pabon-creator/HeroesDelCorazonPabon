@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from './api'
 import { today } from './dates'
+import { describeMaterial, MATERIAL_MAX_FILES, uploadMaterial } from './materials'
 
 const EVALUATIONS = '/questions/evaluations/'
 const SETTINGS = '/questions/settings/'
@@ -55,6 +56,13 @@ export function useEvaluationProgram({ evaluation, staff, onSaved, createNew = f
   const [message, setMessage] = useState(null)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  // Material de apoyo (solo al crear una individual): archivos ya medidos con describeMaterial, se suben tras crear.
+  const [materials, setMaterials] = useState([])
+  const [materialError, setMaterialError] = useState(null)
+  const [reading, setReading] = useState(false)
+  const [uploadStatus, setUploadStatus] = useState(null)
+  // Si falló la subida de un archivo, la evaluación ya existe: el reintento solo sube lo que faltó (no crea otra copia).
+  const [partial, setPartial] = useState(null)
   // El límite mensual todavía no llegó mientras `saved` sigue en null y no hubo error.
   const loading = !createNew && evaluationId != null && saved === null && error === null
 
@@ -136,6 +144,30 @@ export function useEvaluationProgram({ evaluation, staff, onSaved, createNew = f
     })
   }
 
+  async function addMaterials(fileList) {
+    const files = [...(fileList ?? [])]
+    if (files.length === 0) return
+    setMaterialError(null)
+    if (materials.length + files.length > MATERIAL_MAX_FILES) {
+      setMaterialError(`Máximo ${MATERIAL_MAX_FILES} archivos por evaluación.`)
+      return
+    }
+    setReading(true)
+    const added = []
+    try {
+      for (const file of files) added.push(await describeMaterial(file))
+    } catch (e) {
+      setMaterialError(e.message)
+    } finally {
+      setMaterials((current) => [...current, ...added])
+      setReading(false)
+    }
+  }
+
+  function removeMaterial(index) {
+    setMaterials((current) => current.filter((_, i) => i !== index))
+  }
+
   // Manual y aleatoria son excluyentes; la cantidad se puede ajustar en ambos modos.
   function setRandomSelection(enabled) {
     setRandomSelectionState(enabled)
@@ -173,7 +205,7 @@ export function useEvaluationProgram({ evaluation, staff, onSaved, createNew = f
     setBusy(true)
     try {
       if (createNew) {
-        const created = await api(`${EVALUATIONS}${evaluationId}/programs/`, {
+        const created = partial?.evaluation ?? await api(`${EVALUATIONS}${evaluationId}/programs/`, {
           method: 'POST',
           body: {
             closes_on: closeDate,
@@ -185,6 +217,22 @@ export function useEvaluationProgram({ evaluation, staff, onSaved, createNew = f
             ...(isSelf ? {} : { monthly_limit: Number(value), random_selection: randomSelection }),
           },
         })
+        // El material se sube después de crear la evaluación (necesita su id), uno por uno.
+        // Si uno falla, la evaluación ya existe: se avisa cuál faltó y se conserva el formulario.
+        for (const [index, item] of materials.entries()) {
+          if (index < (partial?.uploaded ?? 0)) continue
+          setUploadStatus(`${item.convert ? 'Subiendo y preparando la vista de' : 'Subiendo'} material ${index + 1} de ${materials.length}: «${item.file.name}»...`)
+          try {
+            await uploadMaterial(created.id, item)
+          } catch (e) {
+            setUploadStatus(null)
+            setPartial({ evaluation: created, uploaded: index })
+            setError(`La evaluación «${created.name}» se creó, pero no se pudo subir «${item.file.name}»: ${errorMessage(e)} Quita o cambia ese archivo y pulsa de nuevo el botón para subir lo que falta.`)
+            return
+          }
+        }
+        setUploadStatus(null)
+        setPartial(null)
         setMessage(`Nueva evaluación programada: «${created.name}».`)
         onSaved?.(created)
         return
@@ -227,6 +275,8 @@ export function useEvaluationProgram({ evaluation, staff, onSaved, createNew = f
     evaluatorIds, setAllEvaluators, toggleEvaluator, evaluatorsInvalid,
     validLimit, maxLimit, hasChanges, isSelf,
     loading, busy, error, message,
+    materials, addMaterials, removeMaterial, materialError, reading, uploadStatus,
+    uploadedCount: partial?.uploaded ?? 0,
     submit,
   }
 }

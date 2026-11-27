@@ -34,7 +34,15 @@ from .limits import (
     scored_this_month,
 )
 from .limits import monthly_limit as evaluation_limit
-from .models import Category, Criterion, Evaluation, EvaluationSetting, Question
+from .models import (
+    Category,
+    Criterion,
+    Evaluation,
+    EvaluationSetting,
+    Question,
+    RatingScale,
+    selectable_rating_type,
+)
 from .staff_import import (
     AnswersFileError,
     import_answers,
@@ -104,6 +112,7 @@ def _evaluation_data(evaluation, with_progress=True):
         "used": evaluation.questions.exists(),
         "categories": evaluation.categories.count(),
         "criteria": Criterion.objects.filter(category__evaluation=evaluation, is_active=True).count(),
+        "materials": evaluation.materials.count(),
     }
     if not with_progress:
         return data
@@ -251,8 +260,8 @@ class EvaluationsView(AuditLogMixin, APIView):
         if Evaluation.objects.filter(name__iexact=name).exists():
             return _bad("name", "Esta evaluación ya está en uso.")
         rating_type = request.data.get("rating_type", Evaluation.RatingType.QUANTITATIVE)
-        if rating_type not in Evaluation.RatingType.values:
-            return _bad("rating_type", _("Choose quantitative or descriptive ratings."))
+        if not selectable_rating_type(rating_type):
+            return _bad("rating_type", "Elige un tipo de calificación válido.")
         categories = request.data.get("categories", [])
         if not isinstance(categories, list):
             return _bad("categories", _("Enter a list of categories."))
@@ -314,8 +323,9 @@ class EvaluationDetailView(AuditLogMixin, APIView):
             evaluation.name = name
         if "rating_type" in request.data:
             rating_type = request.data["rating_type"]
-            if rating_type not in Evaluation.RatingType.values:
-                return _bad("rating_type", _("Choose quantitative or descriptive ratings."))
+            # Se puede conservar la escala que ya tenía (aunque esté retirada); cambiarla exige una vigente.
+            if rating_type != evaluation.rating_type and not selectable_rating_type(rating_type):
+                return _bad("rating_type", "Elige un tipo de calificación válido.")
             evaluation.rating_type = rating_type
         # Editar la programación (fecha, áreas, personas, evaluadores, modo) NO reprograma: no se reinicia la ronda,
         # así que quien ya evaluó sigue contando como realizado y el cambio solo afecta a los pendientes.
@@ -404,6 +414,11 @@ class EvaluationDetailView(AuditLogMixin, APIView):
         # Category/Criterion are PROTECTed by FK, so children are deleted explicitly before the evaluation.
         Criterion.objects.filter(category__evaluation=evaluation).delete()
         evaluation.categories.all().delete()
+        # Las filas del material se borran en cascada; los archivos en disco, aquí.
+        from .material_views import delete_material_files
+
+        for material in evaluation.materials.all():
+            delete_material_files(material)
         evaluation.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -724,3 +739,72 @@ class AnswersImportView(AuditLogMixin, APIView):
         except (AnswersFileError, UploadRejected) as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(result)
+
+
+def _scale_data(scale, used_keys):
+    used = scale.key in used_keys
+    return {
+        "id": scale.pk,
+        "key": scale.key,
+        "name": scale.name,
+        "options": scale.options,
+        "is_active": scale.is_active,
+        "used": used,
+        "created_by": scale.created_by_id,
+    }
+
+
+class RatingScalesView(AuditLogMixin, APIView):
+    """GET /questions/rating-scales/: escalas creadas (cualquier usuario con sesión, para mostrar formularios).
+    POST: coordinador o superadmin crea una escala con `name`, `levels` (de menor a mayor) y `not_applicable`."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        used_keys = set(Evaluation.objects.filter(rating_type__startswith=RatingScale.PREFIX).values_list("rating_type", flat=True))
+        return Response([_scale_data(scale, used_keys) for scale in RatingScale.objects.all()])
+
+    def post(self, request):
+        if request.user.role not in MANAGER_ROLES:
+            return Response(status=status.HTTP_403_FORBIDDEN)
+        name = _clean(request.data.get("name"))
+        if not name:
+            return _bad("name", "Escribe el nombre del tipo de calificación.")
+        if RatingScale.objects.filter(name__iexact=name).exists():
+            return _bad("name", "Ya existe un tipo de calificación con ese nombre.")
+        raw = request.data.get("levels")
+        levels = [_clean(level) for level in raw] if isinstance(raw, list) else []
+        if any(not level for level in levels):
+            return _bad("levels", "Ningún nivel puede quedar vacío.")
+        if not RatingScale.MIN_LEVELS <= len(levels) <= RatingScale.MAX_LEVELS:
+            return _bad("levels", f"Escribe entre {RatingScale.MIN_LEVELS} y {RatingScale.MAX_LEVELS} niveles.")
+        if any(len(level) > 40 for level in levels):
+            return _bad("levels", "Cada nivel puede tener máximo 40 caracteres.")
+        if len({level.lower() for level in levels}) != len(levels):
+            return _bad("levels", "Los niveles no pueden repetirse.")
+        options = [{"score": number, "label": label} for number, label in enumerate(levels, start=1)]
+        if request.data.get("not_applicable") is True:
+            if any(level.lower() == "no aplica" for level in levels):
+                return _bad("levels", "«No aplica» ya se agrega con la casilla; quítalo de los niveles.")
+            options.append({"score": 0, "label": "No aplica"})
+        scale = RatingScale.objects.create(name=name, options=options, created_by=request.user)
+        return Response(_scale_data(scale, set()), status=status.HTTP_201_CREATED)
+
+
+class RatingScaleDetailView(AuditLogMixin, APIView):
+    """DELETE /questions/rating-scales/<id>/: la borra si ninguna evaluación la usa; si alguna la usa, la desactiva
+    (deja de ofrecerse para evaluaciones nuevas y las existentes siguen mostrándose bien).
+    El coordinador solo quita las que creó; el superadmin, cualquiera."""
+
+    permission_classes = [IsBossOrSuperAdmin]
+
+    def delete(self, request, pk):
+        scale = RatingScale.objects.filter(pk=pk, **owned_by(request.user)).first()
+        if scale is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        if Evaluation.objects.filter(rating_type=scale.key).exists():
+            scale.is_active = False
+            scale.save(update_fields=["is_active"])
+            return Response({"deactivated": True, "detail": "Está en uso por evaluaciones: se desactivó en lugar de borrarse."})
+        scale.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -57,9 +57,41 @@ export const RATING_SCALES = {
   },
 }
 
+// Ya no se ofrecen para evaluaciones nuevas; se conservan para mostrar las que ya las usan.
+export const RETIRED_SCALES = new Set(['descriptive_equipment'])
+
+// Escalas creadas en «Tipos de calificación» (clave "custom_<id>"). Las carga el Layout al iniciar sesión.
+const CUSTOM_SCALES = {}
+
+export function registerCustomScales(list) {
+  for (const key of Object.keys(CUSTOM_SCALES)) delete CUSTOM_SCALES[key]
+  for (const scale of list) addCustomScale(scale)
+}
+
+export function addCustomScale(scale) {
+  const levels = scale.options.filter((option) => option.score > 0).sort((a, b) => a.score - b.score)
+  const notApplicable = scale.options.filter((option) => option.score === 0)
+  CUSTOM_SCALES[scale.key] = {
+    label: scale.name,
+    description: `${[...levels, ...notApplicable].map((option) => option.label).join(', ')}.`,
+    options: [...levels, ...notApplicable],
+    max: Math.max(...levels.map((option) => option.score)),
+    active: scale.is_active,
+    custom: true,
+  }
+}
+
+// Escalas que se pueden elegir al crear una evaluación: las fijas vigentes y las creadas activas.
+export function selectableScales() {
+  return [
+    ...Object.entries(RATING_SCALES).filter(([key]) => !RETIRED_SCALES.has(key)),
+    ...Object.entries(CUSTOM_SCALES).filter(([, scale]) => scale.active),
+  ]
+}
+
 // Tipo desconocido o ausente cae en la escala cuantitativa 1-5.
 export function ratingScale(type = 'quantitative') {
-  return RATING_SCALES[type] ?? RATING_SCALES.quantitative
+  return RATING_SCALES[type] ?? CUSTOM_SCALES[type] ?? RATING_SCALES.quantitative
 }
 
 // Etiqueta de una nota; si no existe en la escala devuelve la nota tal cual.
@@ -67,7 +99,7 @@ export function ratingLabel(type, score) {
   return ratingScale(type).options.find((option) => option.score === Number(score))?.label ?? score
 }
 
-export const isQualitative = (type) => Boolean(type?.startsWith('descriptive') && RATING_SCALES[type])
+export const isQualitative = (type) => Boolean((type?.startsWith('descriptive') && RATING_SCALES[type]) || CUSTOM_SCALES[type])
 
 // Resultado cualitativo de un promedio (p. ej. 2.8 en "Malo a Excelente" -> 3 -> "Bueno"): se redondea al nivel
 // más cercano, acotado a las notas que puntúan (0 = "No aplica" no entra al promedio). null si no aplica.

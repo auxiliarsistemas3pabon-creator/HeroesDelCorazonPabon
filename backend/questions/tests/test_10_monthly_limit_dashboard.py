@@ -82,10 +82,13 @@ class MonthlyLimitAndDashboardTests(APITestCase):
 
         self.client.force_authenticate(self.boss)
         boss_data = self.client.get("/api/v1/questions/dashboard/").data
-        # The boss counts as staff of their area (they also take part): same numbers the collaborator sees.
-        self.assertEqual((boss_data["staff"], boss_data["areas"], boss_data["evaluated"]), (6, 1, 1))
+        # The boss sees every area (Emergency + Cardiology), counting themself as staff since they also take part.
+        self.assertEqual((boss_data["staff"], boss_data["areas"], boss_data["evaluated"]), (7, 2, 1))
         emergency = next(a for a in boss_data["by_area"] if a["area"] == "Emergency")
         self.assertEqual((emergency["staff"], emergency["evaluated"]), (6, 1))
+        cardiology = next(a for a in boss_data["by_area"] if a["area"] == "Cardiology")
+        self.assertEqual((cardiology["staff"], cardiology["evaluated"]), (1, 0))
+        self.assertIn(self.cardio.pk, [p["id"] for p in boss_data["people"]])
 
         self.client.force_authenticate(self.team[4])
         collaborator_data = self.client.get("/api/v1/questions/dashboard/").data

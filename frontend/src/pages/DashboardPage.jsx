@@ -6,7 +6,7 @@ import { Card } from '../components/ui/Card'
 import { AutocompleteSelect } from '../components/ui/AutocompleteSelect'
 import { EvaluationSelect } from '../components/ui/EvaluationSelect'
 import { DateRangeFilter } from '../components/ui/DateRangeFilter'
-import { ALERT_ERROR, LABEL, PAGE_SUBTITLE, PAGE_TITLE } from '../components/ui/styles'
+import { ALERT_ERROR, LABEL } from '../components/ui/styles'
 import { api, errorMessage } from '../lib/api'
 import { ratingScale } from '../lib/ratingScales'
 
@@ -214,15 +214,5 @@ function BossDashboard() {
 
 // Solo se monta para rol `boss` (ver Home en App.jsx); el colaborador es redirigido a /evaluations.
 export function DashboardPage() {
-  const { user } = useAuth()
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className={PAGE_TITLE}>Hola, {user.first_name}</h1>
-        <p className={PAGE_SUBTITLE}>{user.area ? `Área: ${user.area}` : 'Resumen general'}</p>
-      </div>
-      <BossDashboard />
-    </div>
-  )
+  return <BossDashboard />
 }

@@ -90,6 +90,9 @@ class AnswersImportTests(APITestCase):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from openpyxl import Workbook
 
+        # Documentos numéricos: Excel los guarda como números (1001, no "1001").
+        User.objects.filter(pk=self.ana.pk).update(username="1001")
+        User.objects.filter(pk=self.eva.pk).update(username="1003")
         wb = Workbook()
         ws = wb.active
         ws.append(["Evaluación", "Colaborador", "Evaluado"] + CRITERIA)

@@ -125,15 +125,39 @@ describe('App.jsx - Rutas, autenticación y permisos', () => {
     expect(screen.queryByText('LoginPage')).not.toBeInTheDocument()
   })
 
-  it('debe redirigir a Login cuando no existe usuario', () => {
-    mockUseAuth.mockReturnValue({
-      user: null,
+  it.each(['/results', '/dashboard', '/users', '/ruta-inexistente'])(
+    'sin sesión, /admin%s responde Acceso no autorizado (no lleva al login)',
+    (path) => {
+      mockUseAuth.mockReturnValue({
+        user: null,
+        loading: false,
+      })
+
+      renderApp(path)
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Acceso no autorizado.')
+      expect(screen.queryByText('LoginPage')).not.toBeInTheDocument()
+      expect(window.location.pathname).toBe(`/admin${path}`)
+    }
+  )
+
+  it('si la sesión se pierde estando dentro (Salir, inactividad), vuelve al login', async () => {
+    const auth = {
+      user: { ...usuario, role: 'boss' },
       loading: false,
-    })
+      logout: vi.fn(),
+      realtimeStatus: 'disconnected',
+      realtimeNotice: '',
+    }
+    mockUseAuth.mockImplementation(() => auth)
+    const { rerender } = renderApp('/dashboard')
+    expect(await screen.findByText('DashboardPage')).toBeInTheDocument()
 
-    renderApp('/results')
+    auth.user = null
+    rerender(<App />)
 
-    expect(screen.getByText('LoginPage')).toBeInTheDocument()
+    expect(await screen.findByText('LoginPage')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/admin/login')
   })
 
   // ===================================================
@@ -157,10 +181,11 @@ describe('App.jsx - Rutas, autenticación y permisos', () => {
     }
   )
 
-  it('debe redirigir collaborator a evaluaciones', async () => {
+  it('collaborator en /dashboard ve Acceso no autorizado', async () => {
     renderApp('/dashboard')
 
-    expect(await screen.findByText('EvaluationPage')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Acceso no autorizado.')
+    expect(screen.queryByText('DashboardPage')).not.toBeInTheDocument()
   })
 
   // ===================================================
@@ -194,13 +219,8 @@ describe('App.jsx - Rutas, autenticación y permisos', () => {
 
       renderApp('/staff')
 
+      expect(await screen.findByRole('alert')).toHaveTextContent('Acceso no autorizado.')
       expect(screen.queryByText('StaffImportPage')).not.toBeInTheDocument()
-
-      if (role === 'boss') {
-        expect(await screen.findByText('DashboardPage')).toBeInTheDocument()
-      } else {
-        expect(await screen.findByText('EvaluationPage')).toBeInTheDocument()
-      }
     }
   )
 
@@ -235,7 +255,7 @@ describe('App.jsx - Rutas, autenticación y permisos', () => {
   })
 
   // ===================================================
-  // 5b. URL ESCRITA A MANO SIN PERMISO: SACA AL INICIO DEL ROL
+  // 5b. URL ESCRITA A MANO SIN PERMISO: ACCESO NO AUTORIZADO (SIN REDIRIGIR)
   // ===================================================
 
   it.each([
@@ -244,21 +264,20 @@ describe('App.jsx - Rutas, autenticación y permisos', () => {
     ['/create', 'FormCreatePage'],
     ['/program', 'FormProgramPage'],
     ['/users', 'UsersAdminPage'],
-  ])('debe sacar al colaborador de %s y llevarlo a Evaluar', async (path, page) => {
+  ])('el colaborador en %s ve Acceso no autorizado', async (path, page) => {
     renderApp(path)
 
-    expect(await screen.findByText('EvaluationPage')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Acceso no autorizado.')
     expect(screen.queryByText(page)).not.toBeInTheDocument()
-    expect(window.location.pathname).toBe('/admin/evaluations')
+    expect(window.location.pathname).toBe(`/admin${path}`)
   })
 
-  it('debe sacar al superadmin de /evaluations y llevarlo al Dashboard (no participa en evaluaciones)', async () => {
+  it('el superadmin en /evaluations ve Acceso no autorizado (no participa en evaluaciones)', async () => {
     asRole('superadmin')
     renderApp('/evaluations')
 
-    expect(await screen.findByText('DashboardPage')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Acceso no autorizado.')
     expect(screen.queryByText('EvaluationPage')).not.toBeInTheDocument()
-    expect(window.location.pathname).toBe('/admin/dashboard')
   })
 
   it.each(['/evaluations', '/self-evaluation'])('el coordinador (boss) también evalúa: puede abrir %s', async (path) => {
@@ -269,18 +288,11 @@ describe('App.jsx - Rutas, autenticación y permisos', () => {
     expect(window.location.pathname).toBe(`/admin${path}`)
   })
 
-  it('debe sacar /index.html escrito a mano al inicio del rol', async () => {
-    renderApp('/index.html')
-
-    expect(await screen.findByText('EvaluationPage')).toBeInTheDocument()
-    expect(window.location.pathname).toBe('/admin/evaluations')
-  })
-
-  it('no debe entrar en bucle con un rol sin páginas propias', async () => {
+  it('un rol sin páginas propias ve Acceso no autorizado', async () => {
     asRole('personal')
     renderApp('/create')
 
-    expect(await screen.findByText('Tu cuenta no tiene acceso a esta aplicación.')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Acceso no autorizado.')
     expect(screen.queryByText('FormCreatePage')).not.toBeInTheDocument()
   })
 
@@ -288,24 +300,13 @@ describe('App.jsx - Rutas, autenticación y permisos', () => {
   // 6. RUTA DESCONOCIDA
   // ===================================================
 
-  it('debe redirigir una ruta desconocida según el rol', async () => {
-    renderApp('/ruta-inexistente')
+  it.each(['/index.html', '/ruta-inexistente'])('con sesión, %s responde Acceso no autorizado', async (path) => {
+    asRole('boss')
+    renderApp(path)
 
-    expect(await screen.findByText('EvaluationPage')).toBeInTheDocument()
-  })
-
-  it('debe redirigir una ruta desconocida al Dashboard para boss', async () => {
-    mockUseAuth.mockReturnValue({
-      user: { ...usuario, role: 'boss' },
-      loading: false,
-      logout: vi.fn(),
-      realtimeStatus: 'disconnected',
-      realtimeNotice: '',
-    })
-
-    renderApp('/ruta-inexistente')
-
-    expect(await screen.findByText('DashboardPage')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Acceso no autorizado.')
+    expect(screen.queryByText('DashboardPage')).not.toBeInTheDocument()
+    expect(window.location.pathname).toBe(`/admin${path}`)
   })
 
 })

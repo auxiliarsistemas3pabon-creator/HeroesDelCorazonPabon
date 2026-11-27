@@ -6,7 +6,7 @@ import { ALERT_ERROR, CELL_INPUT, FIELD, PAGE_TITLE } from '../components/ui/sty
 import { api, errorMessage } from '../lib/api'
 import { cn } from '../lib/cn'
 import { formatDay } from '../lib/dates'
-import { RATING_SCALES } from '../lib/ratingScales'
+import { ratingScale, selectableScales } from '../lib/ratingScales'
 import { useAuth } from '../context/AuthContext'
 
 // Ojo: URL sombrea el global del navegador. Categorías (y criterios anidados) vs. evaluaciones.
@@ -169,7 +169,7 @@ function EvaluationsManager({ evaluations, selected, onSelect, onChanged, onErro
         const questionIndex = Number(criterion.code.split('-').at(-1))
         return <Button type="button" variant="secondary" size="sm" onClick={() => updateCategory((item) => ({ ...item, questions: item.questions.filter((_, index) => index !== questionIndex) }))}>Quitar</Button>
       },
-      renderAdd: () => <AddQuestion scoreColumns={RATING_SCALES[ratingType]?.options.length ?? 5} onAdd={(text) => updateCategory((item) => ({ ...item, questions: [...item.questions, text] }))} />,
+      renderAdd: () => <AddQuestion scoreColumns={ratingScale(ratingType).options.length} onAdd={(text) => updateCategory((item) => ({ ...item, questions: [...item.questions, text] }))} />,
     }
   }
 
@@ -348,13 +348,13 @@ function EvaluationsManager({ evaluations, selected, onSelect, onChanged, onErro
               Tipo de calificación
               <select className={FIELD} value={ratingType} onChange={(e) => setRatingType(e.target.value)} required>
                 <option value="" disabled>Selecciona el tipo de calificación</option>
-                {Object.entries(RATING_SCALES).map(([value, scale]) => (
+                {selectableScales().map(([value, scale]) => (
                   <option key={value} value={value}>{scale.label}</option>
                 ))}
               </select>
             </label>
             {ratingType && <>
-            <p className="text-sm text-app-muted">Agrega las categorías y preguntas que necesites{name.trim() ? ` a ${name.trim()}` : ' a esta evaluación'}. {RATING_SCALES[ratingType]?.description}</p>
+            <p className="text-sm text-app-muted">Agrega las categorías y preguntas que necesites{name.trim() ? ` a ${name.trim()}` : ' a esta evaluación'}. {ratingScale(ratingType).description}</p>
             {categories.map((category, categoryIndex) => {
               const tableCategory = {
                 code: `draft-category-${categoryIndex}`,

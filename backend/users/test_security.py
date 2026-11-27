@@ -72,7 +72,7 @@ class EndpointNavigationGateTests(APITestCase):
     def admin_session(self, **extra):
         staff = User.objects.create_user(
             username=username_for("panel.admin"), password=PASSWORD, first_name="Panel", last_name="Admin",
-            role=User.Role.SUPERADMIN, is_staff=True, **extra,
+            role=User.Role.SUPERADMIN, is_staff=True, is_superuser=True, **extra,
         )
         self.client.force_login(staff)  # sesión del panel /django-admin/ (no JWT)
         return staff
@@ -111,9 +111,9 @@ class EndpointNavigationGateTests(APITestCase):
         self.assertContains(response, 'id="api-endpoints"')
         self.assertContains(response, 'href="/api/v1/auth/me/"')
 
-    def test_staff_account_that_is_not_staff_anymore_is_unauthorized(self):
+    def test_account_that_is_not_superuser_anymore_is_unauthorized(self):
         staff = self.admin_session()
-        User.objects.filter(pk=staff.pk).update(is_staff=False)
+        User.objects.filter(pk=staff.pk).update(is_superuser=False)
         self.assertEqual(self.client.get("/api/v1/", **self.NAVIGATION).status_code, 403)
 
     def test_app_requests_and_other_clients_get_the_normal_response(self):
@@ -133,6 +133,51 @@ class EndpointNavigationGateTests(APITestCase):
     def test_only_reads_are_intercepted(self):
         response = self.client.post(LOGIN, {"username": username_for("nadie"), "password": WRONG_PASSWORD}, format="json", **self.NAVIGATION)
         self.assertNotEqual(response["Content-Type"].split(";")[0], "text/html")
+
+
+class DjangoAdminSuperuserOnlyTests(APITestCase):
+    """/django-admin/ solo para superusuarios; el resto recibe "Acceso no autorizado." (403)."""
+
+    PAGES = ("/django-admin/", "/django-admin/login/", "/django-admin/users/user/")
+
+    def make_user(self, name, **flags):
+        return User.objects.create_user(
+            username=username_for(name), password=PASSWORD, first_name="Panel", last_name="Prueba",
+            role=User.Role.SUPERADMIN, **flags,
+        )
+
+    def test_superuser_can_log_in_and_use_the_panel(self):
+        user = self.make_user("panel.super", is_staff=True, is_superuser=True)
+        # El formulario del admin envía next=/django-admin/ en un campo oculto.
+        response = self.client.post("/django-admin/login/", {"username": user.username, "password": PASSWORD,
+                                                             "next": "/django-admin/"})
+        self.assertRedirects(response, "/django-admin/", fetch_redirect_response=False)
+        self.assertEqual(self.client.get("/django-admin/").status_code, 200)
+        self.assertEqual(self.client.get("/django-admin/users/user/").status_code, 200)
+
+    def test_staff_that_is_not_superuser_cannot_log_in(self):
+        user = self.make_user("panel.staff", is_staff=True)
+        response = self.client.post("/django-admin/login/", {"username": user.username, "password": PASSWORD})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="login-form"')
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_logged_in_non_superusers_get_unauthorized_on_every_panel_page(self):
+        for flags in ({"is_staff": True}, {}):
+            with self.subTest(flags=flags):
+                self.client.force_login(self.make_user(f"panel.{len(flags)}", **flags))
+                for path in self.PAGES:
+                    response = self.client.get(path)
+                    self.assertEqual(response.status_code, 403)
+                    self.assertContains(response, "Acceso no autorizado.", status_code=403)
+                    self.assertNotContains(response, 'id="login-form"', status_code=403)
+                self.client.logout()
+        self.assertTrue(AuditEvent.objects.filter(action="security.django_admin", outcome="blocked").exists())
+
+    def test_anonymous_sees_only_the_login(self):
+        self.assertRedirects(self.client.get("/django-admin/"), "/django-admin/login/?next=/django-admin/",
+                             fetch_redirect_response=False)
+        self.assertContains(self.client.get("/django-admin/login/"), 'id="login-form"')
 
 
 class LoginSecurityTests(APITestCase):

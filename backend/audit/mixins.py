@@ -18,6 +18,8 @@ REALTIME_ENDPOINTS = {
     ("question-criterion", "PATCH"): ("evaluations.updated", "all"),
     ("question-criterion", "DELETE"): ("evaluations.updated", "all"),
     ("question-settings", "PUT"): ("evaluations.updated", "all"),
+    ("question-evaluation-materials", "POST"): ("evaluations.updated", "all"),
+    ("question-material", "DELETE"): ("evaluations.updated", "all"),
     ("question-import", "POST"): ("evaluations.updated", "all"),
     ("question-answers-import", "POST"): ("questions.submitted", "managers"),
     ("staff-import", "POST"): ("staff.updated", "managers"),

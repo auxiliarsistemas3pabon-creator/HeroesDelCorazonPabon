@@ -5,7 +5,7 @@ from rest_framework import serializers
 from users.models import User
 
 from .limits import assigned_personal, find_evaluation, monthly_limit, scored_this_month
-from .models import Criterion, Evaluation, Question
+from .models import Criterion, Evaluation, Question, pending_materials, rating_scores
 
 
 class QuestionSerializer(serializers.ModelSerializer):
@@ -68,17 +68,12 @@ class QuestionCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError({"personal": _("This staff member was not assigned to you.")})
         attrs["evaluation"] = evaluation
 
-        # Allowed scores per rating scale: 1-5 for most, 1-10 for quantitative_10, and 0-3 for compliance.
-        valid_scores = {
-            Evaluation.RatingType.QUANTITATIVE: set(range(1, 6)),
-            Evaluation.RatingType.QUANTITATIVE_10: set(range(1, 11)),
-            Evaluation.RatingType.DESCRIPTIVE: set(range(1, 6)),
-            Evaluation.RatingType.DESCRIPTIVE_PERFORMANCE: set(range(1, 6)),
-            Evaluation.RatingType.DESCRIPTIVE_SERVICE: set(range(1, 6)),
-            Evaluation.RatingType.DESCRIPTIVE_EQUIPMENT: set(range(1, 6)),
-            Evaluation.RatingType.DESCRIPTIVE_RISK: set(range(1, 6)),
-            Evaluation.RatingType.DESCRIPTIVE_COMPLIANCE: {0, 1, 2, 3},
-        }[evaluation.rating_type]
+        # Material de apoyo (videos, presentaciones): hay que terminar de verlo todo antes de responder.
+        if pending_materials(collaborator, evaluation).exists():
+            raise serializers.ValidationError({"evaluation": "Debes ver todo el material de apoyo antes de responder."})
+
+        # Puntajes válidos según la escala de la evaluación (fija o creada en "Tipos de calificación").
+        valid_scores = rating_scores(evaluation.rating_type) or set()
         if any(answer["score"] not in valid_scores for answer in attrs["answers"]):
             raise serializers.ValidationError({"answers": _("The selected score is not valid for this rating scale.")})
 

@@ -55,15 +55,18 @@ class Command(BaseCommand):
         # It is deleted automatically, including if loading fails.
         with tempfile.TemporaryDirectory(prefix="heroes-db-transfer-") as temp_dir:
             fixture = Path(temp_dir) / "postgres-data.json"
-            call_command(
-                "dumpdata",
-                database="source_postgres",
-                all=True,
-                natural_foreign=True,
-                natural_primary=True,
-                output=str(fixture),
-                verbosity=0,
-            )
+            # Explicit UTF-8: on Windows dumpdata's output= uses the locale codepage (cp1252),
+            # which loaddata then fails to decode (tildes, ñ).
+            with fixture.open("w", encoding="utf-8") as stream:
+                call_command(
+                    "dumpdata",
+                    database="source_postgres",
+                    all=True,
+                    natural_foreign=True,
+                    natural_primary=True,
+                    stdout=stream,
+                    verbosity=0,
+                )
             call_command(
                 "loaddata",
                 str(fixture),

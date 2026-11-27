@@ -28,14 +28,15 @@ if env_file.exists():
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", default="insecure-default-change-me")
 # Clave inicial de las cuentas nuevas (Cargar personal y Crear usuario). Es conocida por todos, así que la cuenta
 # queda con password_change_required y no puede usar la app hasta cambiarla (ver CookieJWTAuthentication).
-DEFAULT_USER_PASSWORD = os.getenv("DEFAULT_USER_PASSWORD", default="Pabon2026*")
+DEFAULT_USER_PASSWORD = os.getenv("DEFAULT_USER_PASSWORD", default="Pabon2025")
 DEBUG = env("DJANGO_DEBUG")
 ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS")
 
 
 # APPS
 DJANGO_APPS = [
-    "django.contrib.admin",
+    # Panel /django-admin/ solo para superusuarios (ver common/admin_site.py).
+    "common.admin_apps.SuperuserAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -61,6 +62,10 @@ LOCAL_APPS: list[str] = [
 ]
 
 AUTH_USER_MODEL = "users.User"
+
+# La migración 0008 de simplejwt (token_blacklist) falla en SQL Server en una base nueva (no puede cambiar el tipo
+# de token_id con su restricción UNIQUE). Se usa una migración inicial propia con la estructura final de sus tablas.
+MIGRATION_MODULES = {"token_blacklist": "common.token_blacklist_migrations"}
 
 INSTALLED_APPS = ["daphne", "channels"] + DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
@@ -112,52 +117,31 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
-# PostgreSQL remains the default; SQL Server is selected explicitly per environment.
-DATABASE_ENGINE = os.getenv("DATABASE_ENGINE", default="postgresql").lower()
-if DATABASE_ENGINE in {"mssql", "sqlserver", "sql_server"}:
-    DATABASES = {
-        "default": {
-            "ENGINE": "mssql",
-            "NAME": os.getenv("SQLSERVER_DB", default="heroesdelcorazon"),
-            "USER": os.getenv("SQLSERVER_USER", default="heroes_user"),
-            "PASSWORD": os.getenv("SQLSERVER_PASSWORD", default=""),
-            "HOST": os.getenv("SQLSERVER_HOST", default="localhost"),
-            "PORT": os.getenv("SQLSERVER_PORT", default="1433"),
-            "OPTIONS": {
-                "driver": os.getenv("SQLSERVER_DRIVER", default="ODBC Driver 18 for SQL Server"),
-                "extra_params": os.getenv(
-                    "SQLSERVER_EXTRA_PARAMS",
-                    default="Encrypt=yes;TrustServerCertificate=yes",
-                ),
-            },
-        }
+# Base de datos: SQL Server en el servidor local de la clinica.
+DATABASES = {
+    "default": {
+        "ENGINE": "mssql",
+        "NAME": os.getenv("SQLSERVER_DB", default="heroesdelcorazon"),
+        "USER": os.getenv("SQLSERVER_USER", default="heroes_user"),
+        "PASSWORD": os.getenv("SQLSERVER_PASSWORD", default=""),
+        "HOST": os.getenv("SQLSERVER_HOST", default="localhost"),
+        "PORT": os.getenv("SQLSERVER_PORT", default="1433"),
+        # Conexiones persistentes: evita abrir una conexion nueva por peticion.
+        "CONN_MAX_AGE": env.int("DB_CONN_MAX_AGE", default=60),
+        "CONN_HEALTH_CHECKS": True,
+        "OPTIONS": {
+            "driver": os.getenv("SQLSERVER_DRIVER", default="ODBC Driver 18 for SQL Server"),
+            "extra_params": os.getenv(
+                "SQLSERVER_EXTRA_PARAMS",
+                default="Encrypt=yes;TrustServerCertificate=yes",
+            ),
+        },
     }
-elif DATABASE_ENGINE in {"postgres", "postgresql"}:
-    database_url = os.getenv("DATABASE_URL")
-    if database_url:
-        # Render provides PostgreSQL connection details as a single URL.
-        DATABASES = {"default": env.db_url_config(database_url)}
-    else:
-        DATABASES = {
-            "default": {
-                "ENGINE": "django.db.backends.postgresql",
-                "NAME": os.getenv("POSTGRES_DB", default="heroesdelcorazon"),
-                "USER": os.getenv("POSTGRES_USER", default="heroes_user"),
-                "PASSWORD": os.getenv("POSTGRES_PASSWORD", default="heroes_pass"),
-                "HOST": os.getenv("POSTGRES_HOST", default="localhost"),
-                "PORT": os.getenv("POSTGRES_PORT", default="5432"),
-            }
-        }
-else:
-    raise ValueError("DATABASE_ENGINE must be 'mssql' or 'postgresql'.")
+}
 
-# Conexiones persistentes a PostgreSQL: evita abrir una conexion nueva por peticion
-# (reduce la latencia). El health-check descarta conexiones cerradas por el servidor.
-if DATABASES["default"]["ENGINE"].endswith("postgresql"):
-    DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
-    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
-
-# Optional read source used once by the explicit PostgreSQL-to-SQL Server transfer command.
+# TEMPORAL: origen de la transferencia unica Render (PostgreSQL) -> SQL Server
+# (python manage.py transfer_postgres_to_sqlserver). Solo se activa si SOURCE_POSTGRES_DB
+# esta definido. Borrar este bloque (y psycopg de requirements) cuando termine la transferencia.
 if os.getenv("SOURCE_POSTGRES_DB"):
     DATABASES["source_postgres"] = {
         "ENGINE": "django.db.backends.postgresql",
@@ -172,8 +156,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
 # AUTHENTICATION PASSWORD VALIDATORS
+# Sin UserAttributeSimilarityValidator: rechazaba claves parecidas a nombres/documento y bloqueaba el cambio
+# de contraseña desde "Administrar usuarios". La regla "no puede ser la contraseña inicial" está en las vistas.
 AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
@@ -190,6 +175,16 @@ USE_TZ = True
 UPLOAD_MAX_BYTES = env.int("UPLOAD_MAX_MB", default=5) * 1024 * 1024
 # Cuerpos que no son archivo (JSON): Django rechaza los mayores con 400 antes de leerlos.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
+
+# Material de apoyo de las evaluaciones (videos y presentaciones PDF). Se guarda fuera de cualquier URL pública:
+# solo se descarga por la API con sesión (questions/material_views.py). No hay MEDIA_URL a propósito.
+MEDIA_ROOT = Path(env("MEDIA_ROOT", default=str(BASE_DIR / "media")))
+MATERIAL_MAX_BYTES = env.int("MATERIAL_MAX_MB", default=500) * 1024 * 1024
+# Conversión del material (common/media_convert.py). Vacíos: se buscan en el PATH. Con arranque automático
+# (cuenta SYSTEM) conviene poner las rutas completas, porque esa cuenta no ve el PATH del usuario.
+FFMPEG_BIN = env("FFMPEG_BIN", default="") or None
+FFPROBE_BIN = env("FFPROBE_BIN", default="") or None
+SOFFICE_BIN = env("SOFFICE_BIN", default="") or None
 
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
@@ -224,21 +219,10 @@ REST_FRAMEWORK = {
 }
 
 ASGI_APPLICATION = "config.asgi.application"
-# Render exposes REDIS_URL only when a Key Value service is linked. Ignore
-# Docker-only CHANNELS_REDIS_URL there; a missing Redis service uses memory.
-_render_environment = (
-    os.getenv("RENDER") == "true"
-    or bool(os.getenv("RENDER_SERVICE_ID"))
-    or os.getenv("DJANGO_SETTINGS_MODULE", "").endswith(".prod")
-)
-_channels_redis_url = os.getenv("REDIS_URL") or (
-    None if _render_environment else os.getenv("CHANNELS_REDIS_URL", "redis://localhost:6379/3")
-)
-if _render_environment and _channels_redis_url:
-    from urllib.parse import urlparse
-
-    if urlparse(_channels_redis_url).hostname in {"redis", "localhost", "127.0.0.1"}:
-        _channels_redis_url = None
+# Tiempo real (Channels): sin Redis configurado se usa la capa en memoria, suficiente con UN solo proceso del
+# backend (runserver o un único daphne en el servidor de la clínica). Redis solo hace falta con varios procesos:
+# entonces se define CHANNELS_REDIS_URL (p. ej. redis://localhost:6379/3).
+_channels_redis_url = os.getenv("CHANNELS_REDIS_URL") or os.getenv("REDIS_URL") or None
 # redis-py >= 6 usa socket_timeout=5s por defecto, igual a la espera bloqueante (BZPOPMIN) de channels_redis:
 # la lectura se cortaba antes de que Redis respondiera y cada WebSocket caía cada ~5 s con
 # "Timeout reading from redis". Se deja margen sobre esa espera y se vigila la conexión con keepalive.

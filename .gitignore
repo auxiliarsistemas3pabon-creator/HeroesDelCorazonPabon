@@ -8,3 +8,9 @@ back/
 **/.env
 **/.env.*
 .codex 
+docs/Manual de usuario - Heroes del Corazon.pdf
+# Logs del arranque automatico (heroes.ps1 servicio)
+/logs/
+
+# Material de apoyo subido a las evaluaciones (videos, PDF)
+backend/media/

@@ -290,6 +290,29 @@ class AdminUsersView(AuditLogMixin, APIView):
         user.save()
         return Response(UserSerializer(user).data)
 
+    def delete(self, request, user_id):
+        """Quita una cuenta. Si ya tiene evaluaciones (dadas o recibidas) no se borra: el historial se conserva."""
+        try:
+            user = User.objects.get(pk=user_id)
+        except User.DoesNotExist:
+            return Response({"detail": _("User not found.")}, status=status.HTTP_404_NOT_FOUND)
+        if user.pk == request.user.pk:
+            return Response({"detail": "No puedes quitar tu propia cuenta."}, status=status.HTTP_400_BAD_REQUEST)
+        if user.role == User.Role.SUPERADMIN and user.is_active and not User.objects.filter(
+            role=User.Role.SUPERADMIN, is_active=True
+        ).exclude(pk=user.pk).exists():
+            return Response({"detail": _("At least one active superadmin account must remain.")}, status=status.HTTP_400_BAD_REQUEST)
+        if user.questions_given.exists() or user.questions_received.exists():
+            return Response(
+                {"detail": "Este usuario tiene evaluaciones registradas y no se puede quitar. Usa Inhabilitar."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        with transaction.atomic():
+            revoke_all_sessions(user)
+            reset_login_attempts(username=user.username)
+            user.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class StaffImportView(AuditLogMixin, APIView):
     """POST /users/import/: superadmin importa personal desde Excel dentro de una transacción.

@@ -1,0 +1,83 @@
+REPORTE DE LATENCIA - Heroes del Corazon en la intranet de la clinica
+Fecha: 2026-11-23   Servidor: 172.16.16.154 (Windows 10, SQL Server 2025 local, sin Docker)
+Ruta medida: navegador -> HTTPS :5173 (Vite) -> HTTPS :8001 (daphne + Django) -> SQL Server
+Herramienta: latency_intranet.py (libreria estandar de Python), ejecutado en el mismo servidor.
+Las cifras no incluyen el tiempo de la red de la clinica: en un equipo remoto el ahorro del
+frontend es mayor, porque cada MB que ya no se envia ahorra tiempo de transmision.
+
+PROBLEMA REPORTADO: "se demora en cargar todo".
+
+======================================================================
+1. CAUSAS ENCONTRADAS
+======================================================================
+ a) El frontend se servia en MODO DESARROLLO (npm run dev): codigo sin compilar ni
+    comprimir, React en modo depuracion y mapas de codigo. Al abrir la pagina de inicio
+    el navegador descargaba ~10 MB.
+ b) La barra de depuracion de Django (debug_toolbar) estaba activa en cada peticion:
+    instrumenta todas las consultas SQL y agrega trabajo a cada llamada de la API.
+
+======================================================================
+2. CAMBIOS APLICADOS
+======================================================================
+ - heroes.ps1 front: ahora compila (npm run build) y sirve el build de produccion con
+   vite preview, con el mismo HTTPS, puerto 5173 y proxy hacia el backend.
+   El modo desarrollo queda en "heroes.ps1 front-dev" (solo para programar).
+ - vite.config.js: la configuracion de servidor se comparte entre dev y preview; los
+   archivos de /assets/ (nombre con hash) se guardan en cache 1 año en el navegador;
+   index.html sigue sin cache para tomar cada build nuevo. Respuestas comprimidas con gzip.
+ - config/settings/dev.py: debug_toolbar solo se activa con DJANGO_DEBUG_TOOLBAR=True.
+
+======================================================================
+3. RESULTADOS (ms)
+======================================================================
+Frontend - abrir /admin/login sin cache (HTML + CSS/JS de la carga inicial):
+                               ANTES (dev)          DESPUES (build)
+ Peticiones                         33                     5
+ Datos transferidos            10.3 MB               103 KB      (-99 %)
+ Tiempo en el servidor       327-498 ms             36-46 ms
+ (Visitas siguientes: los JS salen de la cache del navegador, sin descargarlos.)
+
+API - 20 peticiones secuenciales por endpoint (avg / p95):
+ POST /auth/login/                           1049 / 1157  ->  1048 / 1160  (hash PBKDF2, deliberado)
+ GET /auth/me/                                 45 /   53  ->    25 /   42
+ GET /questions/rating-scales/                 46 /   56  ->    24 /   43
+ GET /questions/dashboard/                     58 /  149  ->    31 /   49
+ GET /questions/evaluations/?mine=1            48 /   78  ->    27 /   66
+ GET /questions/evaluations/?participant=1     50 /  132  ->    22 /   60
+ GET /users/areas/                             55 /  154  ->    19 /   34
+ GET /users/staff-candidates/                  55 /   75  ->    25 /   32
+ GET /users/admin/ (571 cuentas)               89 /  133  ->    58 /   70
+ GET /questions/results-summary/               61 /  138  ->    31 /   41
+
+Carga concurrente (5 sesiones):
+ GET /auth/me/        avg 169 -> 63 ms    throughput 29 -> 77 req/s
+ GET /dashboard/      avg 196 -> 92 ms    throughput 25 -> 50 req/s
+
+Nota de calidad: la primera corrida DESPUES, hecha justo tras reiniciar el backend y con el
+equipo al ~55 % de CPU, mostro picos de ~200 ms en p95 (latency_intranet_despues_1_recien_
+reiniciado.json). La segunda corrida, estable, es la que se reporta arriba.
+
+======================================================================
+4. LO QUE NO SE CAMBIO (Y POR QUE)
+======================================================================
+ - Login ~1 s: es el costo del hash PBKDF2 de Django (1.000.000 de iteraciones). Protege
+   las contraseñas si se filtra la base; no se reduce.
+ - Pantalla de login "Verificando navegador..." (hasta 5 s): es el detector de ventanas
+   privadas (capa 17). Es una decision de seguridad del proyecto.
+ - Limite de 5 sesiones por cuenta: con mas de 5 sesiones de la misma cuenta, las mas
+   antiguas quedan revocadas (401). Es la capa 7 (equipos de confianza), no un fallo.
+
+======================================================================
+5. HALLAZGOS
+======================================================================
+ - TrustedDevice no se purga: la cuenta temporal de QA acumulo 125 dispositivos en
+   ~70 inicios de sesion. Se borraron con la cuenta. Ya estaba reportado el 2026-11-13;
+   sigue pendiente una limpieza periodica de dispositivos revocados.
+ - vite preview no aplica las cabeceras de seguridad de nginx (frontend/nginx/). En la
+   intranet las pone Django en la API; para un despliegue formal, usar nginx.
+ - Despues de cambiar codigo del frontend hay que volver a ejecutar "heroes.ps1 front"
+   para recompilar (el build no se actualiza solo).
+
+Archivos: latency_intranet.py, latency_intranet_antes.json, latency_intranet_despues.json,
+latency_intranet_despues_1_recien_reiniciado.json
+Cuenta de prueba: zz-qa-latencia (superadmin temporal, clave aleatoria), borrada al terminar.

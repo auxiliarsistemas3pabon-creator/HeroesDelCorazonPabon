@@ -70,7 +70,7 @@ Variables importantes del backend:
 - `FRONTEND_BASE_URL`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`: origen del sitio y política del navegador.
 - `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`: salida de correos. Desarrollo usa Mailpit.
 - `AUTH_COOKIE_SAMESITE` y `AUTH_COOKIE_SECURE`: configuración de cookies; producción fuerza cookies seguras.
-- `DEFAULT_USER_PASSWORD`: contraseña inicial de las cuentas nuevas (por defecto `Pabon2026*`); siempre con cambio obligatorio.
+- `DEFAULT_USER_PASSWORD`: contraseña inicial de las cuentas nuevas (por defecto `Pabon2025`); siempre con cambio obligatorio.
 - `UPLOAD_MAX_MB`: tamaño máximo de los archivos de carga (por defecto 5).
 - `AXES_FAILURE_LIMIT`, `AXES_COOLOFF_TIME_HOURS`, `THROTTLE_RATE_*`, `JWT_ACCESS_TOKEN_LIFETIME_MINUTES`, `JWT_REFRESH_TOKEN_LIFETIME_DAYS`: límites de seguridad (ver [Seguridad](#seguridad-25-capas)).
 
@@ -152,7 +152,7 @@ Las sesiones usan cookies `httpOnly`; las cookies de autenticación y CSRF se co
 
 `users/staff_import.py` lee Excel `.xlsx` y reconoce encabezados en español o equivalentes, ignorando diferencias de mayúsculas, tildes y separadores. Documento, nombres, área y cargo son obligatorios; apellidos y **Rol** son opcionales. Rol acepta `Colaborador` o `Coordinador` (también `Jefe`); vacío = colaborador. Los superadministradores no se cargan desde Excel (se crean uno a uno en Usuarios) y un rol desconocido se reporta como error de fila. Los documentos ya registrados se omiten, no se actualizan (ni su rol ni su clave).
 
-**Contraseña inicial.** Toda cuenta nueva (carga de personal o "Crear usuario") recibe `DEFAULT_USER_PASSWORD` (por defecto `Pabon2026*`, configurable por variable de entorno) y `password_change_required=True`. Como esa contraseña la conoce todo el mundo, `common.authentication.enforce_password_change` bloquea con 403 (`password_change_required`) toda la API salvo `me`, `password-change`, `logout` y `csrf` hasta que la persona elige una propia; el frontend muestra solo la pantalla "Cambia tu contraseña". El valor nunca se incluye en el frontend. La plantilla de carga se descarga desde la pantalla; su hoja de datos va vacía y los ejemplos van en una hoja "Instrucciones" que no se lee.
+**Contraseña inicial.** Toda cuenta nueva (carga de personal o "Crear usuario") recibe `DEFAULT_USER_PASSWORD` (por defecto `Pabon2025`, configurable por variable de entorno) y `password_change_required=True`. Como esa contraseña la conoce todo el mundo, `common.authentication.enforce_password_change` bloquea con 403 (`password_change_required`) toda la API salvo `me`, `password-change`, `logout` y `csrf` hasta que la persona elige una propia; el frontend muestra solo la pantalla "Cambia tu contraseña". El valor nunca se incluye en el frontend. La plantilla de carga se descarga desde la pantalla; su hoja de datos va vacía y los ejemplos van en una hoja "Instrucciones" que no se lee.
 
 Para crear un colaborador manualmente, un superadmin puede usar "Usuarios > Crear usuario", la API protegida o `users/management/commands/create_collaborator.py`, que solicita la contraseña de forma interactiva:
 
@@ -468,3 +468,5 @@ CI (GitHub Actions): `backend-ci.yml` (lint, pruebas y `pip-audit`) y `frontend-
 
 - Requisitos funcionales e historias de usuario: documento Word del proyecto.
 - La documentación técnica del proyecto se centraliza en este archivo raíz.
+- [Manual de usuario](docs/MANUAL_DE_USUARIO.md) (también en [PDF](docs/Manual%20de%20usuario%20-%20Heroes%20del%20Corazon.pdf)): uso de la aplicación por rol, para el personal de la clínica.
+- [Despliegue en la intranet](docs/INTRANET.md): HTTPS con CA propia, arranque sin Docker, certificados, firewall y operación en el servidor de la clínica.

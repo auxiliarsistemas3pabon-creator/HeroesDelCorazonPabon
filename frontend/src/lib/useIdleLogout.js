@@ -25,6 +25,11 @@ function writeActivity(now) {
   try { window.localStorage.setItem(ACTIVITY_KEY, String(now)) } catch { /* memoria basta */ }
 }
 
+/** Cuenta como actividad algo que no mueve el mouse ni el teclado (ej. un video del material reproduciéndose). */
+export function markActivity() {
+  writeActivity(Date.now())
+}
+
 /**
  * Cierra la sesión tras `minutes` sin actividad. La actividad se comparte entre pestañas (localStorage):
  * trabajar en una pestaña mantiene viva la sesión en las demás. `onIdle` debe cerrar la sesión en el servidor.

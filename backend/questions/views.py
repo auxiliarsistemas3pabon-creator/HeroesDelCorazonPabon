@@ -472,8 +472,8 @@ class QuotaView(AuditLogMixin, APIView):
         })
 
 
-# The manager branch counts participants (collaborators and bosses); the collaborator branch counts every active user
-# of their own area. Within one area both give the same number unless a superadmin has that area.
+# The manager branch counts participants (collaborators and bosses) of every area; the collaborator branch counts
+# every active user of their own area.
 class DashboardView(AuditLogMixin, APIView):
     """GET /questions/dashboard/: devuelve personal e indicadores de evaluados para el usuario autenticado.
 
@@ -487,22 +487,20 @@ class DashboardView(AuditLogMixin, APIView):
         staff = {}
         own_answers = _in_range(request, _boss_questions(request.user, _approved()))
         if request.user.role in MANAGER_ROLES:
+            # Coordinators and superadmins see every area, not only their own.
             users = _in_range(
                 request,
                 User.objects.filter(is_active=True, role__in=User.PARTICIPANT_ROLES),
                 field="date_joined",
             )
-            if request.user.area:
-                users = users.filter(area=request.user.area)
         else:
             users = _in_range(request, User.objects.filter(is_active=True), field="date_joined")
             if request.user.area:
                 users = users.filter(area=request.user.area)
+                own_answers = own_answers.filter(personal__area=request.user.area)
         for row in users.values("area").annotate(n=Count("id")):
             staff[row["area"] or "-"] = row["n"]
 
-        if request.user.area:
-            own_answers = own_answers.filter(personal__area=request.user.area)
         evaluated = {}
         for row in own_answers.values("area").annotate(n=Count("personal", distinct=True)):
             evaluated[row["area"] or "-"] = row["n"]

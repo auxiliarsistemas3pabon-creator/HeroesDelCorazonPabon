@@ -45,19 +45,20 @@ export function FormProgramPage({ kind = 'group' }) {
   }
 
   return (
-    <Card className="max-w-2xl">
+    // Ancha en computador (el formulario se reparte en dos columnas) y con menos margen en celular.
+    <Card padding="none" className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
       <div className="space-y-4">
         <h1 className={PAGE_TITLE}>{TITLES[kind]}</h1>
         {error && <div role="alert" className={ALERT_ERROR}>{error}</div>}
         {notice && <div className={ALERT_OK}>{notice}</div>}
-        <p className="text-sm text-app-muted">
+        <p className="max-w-3xl text-sm text-app-muted">
           {kind === 'self'
             ? 'Autoevaluación: cada colaborador se evalúa a sí mismo una vez, hasta la fecha de cierre. '
             : ''}
           Cada vez que guardes se creará una evaluación nueva, con identificador, áreas y periodo propios. El formulario seleccionado no se modifica.
         </p>
         {evaluations?.length > 0 && (
-          <label className={`${LABEL} grid gap-1.5`}>
+          <label className={`${LABEL} grid max-w-xl gap-1.5`}>
             Evaluación
             <AutocompleteSelect
               value={selected}

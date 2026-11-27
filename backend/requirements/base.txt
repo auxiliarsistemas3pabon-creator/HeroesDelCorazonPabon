@@ -26,6 +26,8 @@ mssql-django==1.8.0
 
 # --- Excel import ---
 openpyxl==3.1.5
+# Cuenta las páginas de las presentaciones del material de apoyo (common/media_convert.py).
+pypdf==7.2.0
 
 # --- Server ---
 gunicorn==26.2.0

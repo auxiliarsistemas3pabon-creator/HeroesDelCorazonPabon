@@ -1,0 +1,5 @@
+# Certificados y llaves privadas: nunca al repositorio.
+*.crt
+*.key
+*.pem
+*.cer

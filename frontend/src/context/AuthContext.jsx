@@ -5,6 +5,7 @@ import { connectRealtime } from '../lib/realtime'
 
 // Sesión por cookies httpOnly: el front nunca ve los tokens, solo pregunta quién es el usuario.
 const AuthContext = createContext(null)
+const REALTIME_ROLES = ['boss', 'superadmin']
 
 // `user` es null sin sesión; `loading` es true hasta resolver el primer /auth/me/ (las rutas protegidas deben esperarlo).
 // El objeto de usuario incluye `role` ('boss' | 'collaborator') y `password_change_required`.
@@ -48,8 +49,13 @@ export function AuthProvider({ children }) {
     return () => { active = false }
   }, [])
 
+  // Solo jefes y superadmin usan el tiempo real (recargan tableros y resultados con cada evento). Los colaboradores
+  // no abren WebSocket: con cientos conectados a la vez, sus sockets agotarían el servidor (daphne en Windows admite
+  // ~512 conexiones en total) sin que ellos lo necesiten, porque sus pantallas no dependen de esos eventos.
+  const usesRealtime = Boolean(user && REALTIME_ROLES.includes(user.role))
+
   useEffect(() => {
-    if (loading || !user) return undefined
+    if (loading || !usesRealtime) return undefined
     // Render Nginx reenvía /ws al backend en el mismo origen, así que la cookie
     // httpOnly de acceso viaja junto con la conexión WebSocket.
     let noticeTimer
@@ -80,7 +86,7 @@ export function AuthProvider({ children }) {
       disconnect()
       window.clearTimeout(noticeTimer)
     }
-  }, [loading, user])
+  }, [loading, usesRealtime, user?.id])
 
   async function login(credentials) {
     const operation = ++authOperation.current
@@ -127,7 +133,13 @@ export function AuthProvider({ children }) {
   return (
     <AuthContext.Provider
       // updateUser: reemplaza el perfil de sesión (p. ej. tras cambiar la clave, que levanta password_change_required).
-      value={{ user, loading, login, logout, updateUser: setUser, realtimeStatus, realtimeEvent, realtimeNotice }}
+      value={{
+        user, loading, login, logout, updateUser: setUser,
+        // 'off': esta cuenta no usa tiempo real (colaboradores); el indicador "En vivo" no se muestra.
+        realtimeStatus: usesRealtime ? realtimeStatus : 'off',
+        realtimeEvent,
+        realtimeNotice,
+      }}
     >
       {children}
     </AuthContext.Provider>

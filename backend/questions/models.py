@@ -1,4 +1,6 @@
 import calendar
+import os
+import uuid
 
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -61,7 +63,8 @@ class Evaluation(models.Model):
         related_name="created_evaluations",
         verbose_name=_("Created by"),
     )
-    rating_type = models.CharField(_("Rating type"), max_length=24, choices=RatingType.choices, default=RatingType.QUANTITATIVE)
+    # Una escala fija (RatingType) o una creada por un usuario: "custom_<id de RatingScale>" (ver rating_scores).
+    rating_type = models.CharField(_("Rating type"), max_length=24, default=RatingType.QUANTITATIVE)
     is_available = models.BooleanField(_("Available"), default=True)
     closes_on = models.DateField(_("Closing date"), null=True, blank=True)
     # areas: None means every area. personal_ids: empty list means everyone in the allowed areas.
@@ -204,6 +207,143 @@ class Question(models.Model):
 
     def __str__(self):
         return f"{self.criterion}: {self.score}"
+
+
+class RatingScale(models.Model):
+    """Tipo de calificación creado desde la app ("Tipos de calificación").
+
+    `options` = lista ordenada de menor a mayor: [{"score": 1, "label": "Malo"}, …]; con "No aplica",
+    además {"score": 0, "label": "No aplica"} (0 no entra en los promedios). Las evaluaciones la usan con
+    rating_type = "custom_<id>". Una escala usada por alguna evaluación no se borra: se desactiva.
+    """
+
+    MIN_LEVELS = 2
+    MAX_LEVELS = 10  # Question.score admite hasta 10
+    PREFIX = "custom_"
+
+    name = models.CharField(_("Name"), max_length=100, unique=True)
+    options = models.JSONField(_("Options"), default=list)
+    is_active = models.BooleanField(_("Active"), default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="rating_scales",
+    )
+    created_at = models.DateTimeField(_("Created at"), auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = _("Rating scale")
+        verbose_name_plural = _("Rating scales")
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def key(self):
+        return f"{self.PREFIX}{self.pk}"
+
+    @classmethod
+    def from_key(cls, rating_type):
+        if not str(rating_type).startswith(cls.PREFIX):
+            return None
+        pk = str(rating_type)[len(cls.PREFIX):]
+        return cls.objects.filter(pk=int(pk)).first() if pk.isdigit() else None
+
+
+# Escalas fijas. La de equipos biomédicos ya no se ofrece para evaluaciones nuevas, pero se conserva para el historial.
+BUILTIN_SCORES = {
+    Evaluation.RatingType.QUANTITATIVE: set(range(1, 6)),
+    Evaluation.RatingType.QUANTITATIVE_10: set(range(1, 11)),
+    Evaluation.RatingType.DESCRIPTIVE: set(range(1, 6)),
+    Evaluation.RatingType.DESCRIPTIVE_PERFORMANCE: set(range(1, 6)),
+    Evaluation.RatingType.DESCRIPTIVE_SERVICE: set(range(1, 6)),
+    Evaluation.RatingType.DESCRIPTIVE_EQUIPMENT: set(range(1, 6)),
+    Evaluation.RatingType.DESCRIPTIVE_RISK: set(range(1, 6)),
+    Evaluation.RatingType.DESCRIPTIVE_COMPLIANCE: {0, 1, 2, 3},
+}
+RETIRED_RATING_TYPES = {Evaluation.RatingType.DESCRIPTIVE_EQUIPMENT}
+
+
+def rating_scores(rating_type):
+    """Puntajes válidos de una escala (fija o creada), o None si no existe."""
+    if rating_type in BUILTIN_SCORES:
+        return BUILTIN_SCORES[rating_type]
+    scale = RatingScale.from_key(rating_type)
+    return {option["score"] for option in scale.options} if scale else None
+
+
+def selectable_rating_type(rating_type):
+    """¿Se puede elegir para una evaluación nueva? Fijas vigentes o creadas y activas."""
+    if rating_type in BUILTIN_SCORES:
+        return rating_type not in RETIRED_RATING_TYPES
+    scale = RatingScale.from_key(rating_type)
+    return bool(scale and scale.is_active)
+
+
+def material_upload_to(instance, filename):
+    """Nombre aleatorio en disco: el nombre original (que escribe el usuario) nunca forma parte de la ruta."""
+    return f"materials/{instance.evaluation_id}/{uuid.uuid4().hex}{os.path.splitext(filename)[1].lower()}"
+
+
+class EvaluationMaterial(models.Model):
+    """Video o presentación (PDF) que el colaborador debe ver completo antes de responder la evaluación.
+
+    Los archivos no se publican en una URL abierta: se descargan solo por la API (material_views.MaterialFileView),
+    con sesión y si la evaluación le corresponde al usuario.
+    `duration_seconds` (video) y `page_count` (PDF) los mide el navegador del jefe al subirlo; el backend los usa
+    para rechazar un "terminé" que llegue antes de lo que dura el material.
+    """
+
+    class Kind(models.TextChoices):
+        VIDEO = "video", _("Video")
+        DOCUMENT = "document", _("Presentation")
+
+    evaluation = models.ForeignKey(Evaluation, on_delete=models.CASCADE, related_name="materials")
+    kind = models.CharField(_("Kind"), max_length=10, choices=Kind.choices)
+    title = models.CharField(_("Title"), max_length=150)
+    # El archivo ORIGINAL que subió el jefe, con su formato y extensión (.pptx, .ppt, .odp, .avi, .mp4…).
+    file = models.FileField(_("File"), upload_to=material_upload_to, max_length=255)
+    content_type = models.CharField(_("Content type"), max_length=100)
+    original_name = models.CharField(_("Original name"), max_length=255, blank=True)
+    size = models.PositiveBigIntegerField(_("Size"), default=0)
+    # Copia SOLO para mostrar en el navegador, cuando el original no se puede ver ahí (PowerPoint/Impress/Keynote ->
+    # vista en PDF; AVI/WMV/HEVC… -> MP4). Vacía si el original ya se ve tal cual. No reemplaza al original.
+    preview = models.FileField(_("Preview"), upload_to=material_upload_to, max_length=255, blank=True)
+    preview_content_type = models.CharField(_("Preview content type"), max_length=100, blank=True)
+    duration_seconds = models.PositiveIntegerField(_("Duration (seconds)"), default=0)
+    page_count = models.PositiveIntegerField(_("Pages"), default=0)
+    order = models.PositiveIntegerField(_("Order"), default=0)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="uploaded_materials",
+    )
+    created_at = models.DateTimeField(_("Created at"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Evaluation material")
+        verbose_name_plural = _("Evaluation materials")
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return self.title
+
+
+class MaterialProgress(models.Model):
+    """Cuándo abrió y cuándo terminó de ver un usuario un material (una fila por usuario y material)."""
+
+    material = models.ForeignKey(EvaluationMaterial, on_delete=models.CASCADE, related_name="progress")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="material_progress")
+    opened_at = models.DateTimeField(_("Opened at"), default=timezone.now)
+    completed_at = models.DateTimeField(_("Completed at"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Material progress")
+        verbose_name_plural = _("Material progress")
+        constraints = [models.UniqueConstraint(fields=["material", "user"], name="material_progress_once")]
+
+
+def pending_materials(user, evaluation):
+    """Materiales de `evaluation` que `user` todavía no terminó de ver."""
+    done = MaterialProgress.objects.filter(user=user, completed_at__isnull=False).values("material")
+    return evaluation.materials.exclude(pk__in=done)
 
 
 class EvaluationSetting(models.Model):

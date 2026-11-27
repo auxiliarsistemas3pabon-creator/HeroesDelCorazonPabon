@@ -1,13 +1,16 @@
-import { ClipboardList, KeyRound, List, ListPlus, LayoutDashboard, LogOut, Menu, Trophy, User, UserCheck, Users, X } from 'lucide-react'
-import { useState } from 'react'
+import { ClipboardList, KeyRound, List, ListPlus, LayoutDashboard, LogOut, Menu, SlidersHorizontal, Trophy, User, UserCheck, Users, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link, NavLink, Navigate, Outlet } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { api } from '../lib/api'
 import { cn } from '../lib/cn'
+import { registerCustomScales } from '../lib/ratingScales'
 import { useIdleLogout } from '../lib/useIdleLogout'
 import { Button } from './ui/Button'
 import { mediaUrl } from '../lib/media'
 import { ChangePasswordForm } from '../pages/ChangePasswordPage'
 import { PAGE_TITLE } from './ui/styles'
+import { Unauthorized } from './Unauthorized'
  
 // Menú lateral por rol (`user.role`: 'boss' | 'superadmin' | 'collaborator'). Es solo navegación: el control
 // real de acceso lo hace el backend; ocultar un enlace aquí no protege la ruta.
@@ -25,6 +28,7 @@ const BOSS_LINKS = [
     ],
   },
   { to: '/evaluations-list', label: 'Lista de evaluaciones', icon: List },
+  { to: '/rating-scales', label: 'Tipos de calificación', icon: SlidersHorizontal },
 ]
 
 const COLLABORATOR_LINKS = [
@@ -54,19 +58,40 @@ const LINKS = {
 
 const ROLE_LABELS = { boss: 'Coordinador', superadmin: 'Superadministrador', collaborator: 'Colaborador' }
 
+// Escalas creadas en «Tipos de calificación»: se cargan una vez por sesión antes de mostrar las páginas, que leen
+// ratingScale() de forma síncrona. Si la consulta falla, las páginas se muestran igual con las escalas fijas.
+function useCustomScales(userId, enabled) {
+  const [loadedFor, setLoadedFor] = useState(null)
+  useEffect(() => {
+    if (!enabled) return undefined
+    let current = true
+    api('/questions/rating-scales/')
+      .then((list) => { if (current && Array.isArray(list)) registerCustomScales(list) })
+      .catch(() => {})
+      .finally(() => { if (current) setLoadedFor(userId) })
+    return () => { current = false }
+  }, [userId, enabled])
+  return loadedFor === userId
+}
+
 // Layout de todas las páginas autenticadas: cabecera, menú lateral y <Outlet/> con la página activa.
 // Actúa también de guardia de sesión (ver redirecciones abajo).
 export function Layout() {
   const { user, loading, logout, updateUser, realtimeStatus, realtimeNotice } = useAuth()
   const [open, setOpen] = useState(false)
+  // Si hubo sesión en esta pantalla y se pierde (Salir, inactividad, sesión vencida) se vuelve al login.
+  // Si nunca la hubo (alguien abre /admin/dashboard a mano sin sesión) se responde "Acceso no autorizado.".
+  const [hadSession, setHadSession] = useState(false)
+  if (user && !hadSession) setHadSession(true)
   const realtimeConnected = realtimeStatus === 'connected'
   const realtimeUnavailable = realtimeStatus === 'unavailable'
   // Capa 20: sin actividad se cierra la sesión en el servidor; si esa llamada falla, igual se sale en el cliente.
   useIdleLogout(Boolean(user), () => { logout().catch(() => updateUser(null)) })
+  const scalesReady = useCustomScales(user?.id ?? null, Boolean(user) && !user?.password_change_required)
 
   // Mientras AuthContext consulta /auth/me/ no se redirige: evitaría un rebote a /login en cada recarga.
   if (loading) return null
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return hadSession ? <Navigate to="/login" replace /> : <Unauthorized />
   // Clave inicial (Cargar personal / Crear usuario): hasta cambiarla solo se muestra el formulario. El backend también
   // bloquea el resto de la API, así que esto no es la protección, solo evita pantallas que fallarían.
   if (user.password_change_required) {
@@ -109,7 +134,7 @@ export function Layout() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <span
+            {realtimeStatus !== 'off' && <span
               className="hidden items-center gap-1.5 text-xs text-app-muted sm:flex"
               role="status"
               aria-label={realtimeConnected
@@ -127,7 +152,7 @@ export function Layout() {
                 : realtimeUnavailable
                   ? 'Tiempo real no disponible'
                   : 'Reconectando'}
-            </span>
+            </span>}
             <div className="hidden items-center gap-2 rounded-lg border border-app bg-app-muted px-3 py-2 sm:flex">
               <User size={16} className="text-app-muted" />
               <span className="text-sm font-medium text-app">{user.first_name} {user.last_name}</span>
@@ -218,7 +243,7 @@ export function Layout() {
         </aside>
 
         <main className="min-w-0 flex-1 overflow-x-auto px-4 py-6 sm:px-6 lg:px-8">
-          <Outlet />
+          {scalesReady ? <Outlet /> : <p className="text-sm text-app-muted" role="status">Cargando…</p>}
         </main>
       </div>
       {realtimeNotice && (

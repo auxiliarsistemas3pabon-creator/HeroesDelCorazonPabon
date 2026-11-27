@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { MaterialGate } from '../components/MaterialGate'
 import { ScoreTable } from '../components/ScoreTable'
 import { ratingScale } from '../lib/ratingScales'
 import { Button } from '../components/ui/Button'
@@ -119,6 +120,8 @@ function EvaluationForm({ evaluation, onBack }) {
         {`${isSelf ? 'Autoevaluación: califícate a ti mismo y marca' : fixedPeople ? 'Evalúa a las personas que el sistema te asignó y marca' : `Elige ${quota ? max : 0} personas de tu área y marca`} con una X la opción que mejor describa cada criterio. ${ratingScale(evaluation.rating_type).description}`}
       </p>
 
+      {/* Si la evaluación tiene material de apoyo (videos, presentaciones), el formulario aparece cuando se termina de ver. */}
+      <MaterialGate evaluation={evaluation}>
       <form onSubmit={onSubmit} className="space-y-4">
         {error && <div role="alert" className={ALERT_ERROR}>{error}</div>}
         {saved && <div className={ALERT_OK}>{isSelf ? 'Autoevaluación enviada al jefe de área.' : 'Evaluaciones enviadas al jefe de área.'}</div>}
@@ -190,6 +193,7 @@ function EvaluationForm({ evaluation, onBack }) {
           </Button>
         </div>
       </form>
+      </MaterialGate>
     </div>
   )
 }
@@ -264,6 +268,7 @@ export function EvaluationPage({ kind = 'group' }) {
           >
             <strong className="text-base text-app">{evaluation.name}</strong>
             <small className="text-xs text-app-muted">{evaluation.categories} {evaluation.categories === 1 ? 'categoría' : 'categorías'} · {evaluation.criteria} preguntas</small>
+            {evaluation.materials > 0 && <small className="text-xs text-app-muted">Incluye material de apoyo ({evaluation.materials})</small>}
             {evaluation.closes_on && <small className="text-xs text-app-muted">{evaluation.remaining === 0 ? 'Cerró' : 'Cierra'} el {formatDay(evaluation.closes_on)}</small>}
             {evaluation.remaining === 0 && <small className="text-xs font-medium text-app-muted">Completada este mes</small>}
             {evaluation.remaining > 0 && <small className="text-xs font-medium text-primary">{evaluation.remaining} por evaluar</small>}

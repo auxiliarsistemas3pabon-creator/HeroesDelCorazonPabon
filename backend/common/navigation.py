@@ -28,9 +28,10 @@ def is_document_navigation(request) -> bool:
 
 
 def has_admin_session(request) -> bool:
-    """Sesión iniciada en el panel /django-admin/ (cuenta activa con acceso al admin de Django)."""
-    user = getattr(request, "user", None)
-    return bool(user and user.is_authenticated and user.is_active and user.is_staff)
+    """Sesión iniciada en el panel /django-admin/ (cuenta activa de superusuario, ver common/admin_site.py)."""
+    from .admin_site import is_panel_user
+
+    return is_panel_user(getattr(request, "user", None))
 
 
 class PrivateWindowGateMiddleware:

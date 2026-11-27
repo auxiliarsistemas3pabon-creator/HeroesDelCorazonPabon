@@ -19,7 +19,9 @@ from .models import TrustedDevice
 def revoke_all_sessions(user, keep_device_id=None) -> int:
     """Revoca las sesiones de `user` salvo el dispositivo `keep_device_id`. Devuelve cuántos dispositivos revocó."""
     pending = OutstandingToken.objects.filter(user=user).exclude(blacklistedtoken__isnull=False)
-    BlacklistedToken.objects.bulk_create([BlacklistedToken(token=token) for token in pending], ignore_conflicts=True)
+    # SQL Server no admite bulk_create(ignore_conflicts=True); get_or_create tolera una revocación simultánea.
+    for token in pending:
+        BlacklistedToken.objects.get_or_create(token=token)
     devices = TrustedDevice.objects.filter(user=user, revoked=False)
     if keep_device_id is not None:
         devices = devices.exclude(pk=keep_device_id)

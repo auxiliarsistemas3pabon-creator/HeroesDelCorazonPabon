@@ -1,0 +1,153 @@
+{
+  "base_url": "https://172.16.16.154:5173",
+  "frontend": {
+    "carga /admin/login (sin caché)": [
+      {
+        "status": 200,
+        "requests": 5,
+        "kib_transferidos": 103.4,
+        "total_ms": 46.4
+      },
+      {
+        "status": 200,
+        "requests": 5,
+        "kib_transferidos": 103.4,
+        "total_ms": 37.3
+      },
+      {
+        "status": 200,
+        "requests": 5,
+        "kib_transferidos": 103.4,
+        "total_ms": 36.2
+      }
+    ]
+  },
+  "api": {
+    "POST /auth/login/": {
+      "n": 10,
+      "avg_ms": 1047.6,
+      "p50_ms": 1066.0,
+      "p95_ms": 1160.0,
+      "max_ms": 1160.0,
+      "status": {
+        "200": 10
+      }
+    },
+    "GET /api/v1/auth/me/": {
+      "n": 20,
+      "avg_ms": 24.5,
+      "p50_ms": 19.9,
+      "p95_ms": 42.1,
+      "max_ms": 42.1,
+      "status": {
+        "200": 20
+      }
+    },
+    "GET /api/v1/questions/rating-scales/": {
+      "n": 20,
+      "avg_ms": 23.9,
+      "p50_ms": 20.9,
+      "p95_ms": 42.7,
+      "max_ms": 42.7,
+      "status": {
+        "200": 20
+      }
+    },
+    "GET /api/v1/questions/dashboard/": {
+      "n": 20,
+      "avg_ms": 31.0,
+      "p50_ms": 25.7,
+      "p95_ms": 49.3,
+      "max_ms": 49.3,
+      "status": {
+        "200": 20
+      }
+    },
+    "GET /api/v1/questions/evaluations/?mine=1": {
+      "n": 20,
+      "avg_ms": 27.2,
+      "p50_ms": 22.2,
+      "p95_ms": 66.1,
+      "max_ms": 66.1,
+      "status": {
+        "200": 20
+      }
+    },
+    "GET /api/v1/questions/evaluations/?participant=1": {
+      "n": 20,
+      "avg_ms": 22.1,
+      "p50_ms": 19.0,
+      "p95_ms": 59.6,
+      "max_ms": 59.6,
+      "status": {
+        "200": 20
+      }
+    },
+    "GET /api/v1/users/areas/": {
+      "n": 20,
+      "avg_ms": 19.1,
+      "p50_ms": 17.2,
+      "p95_ms": 33.6,
+      "max_ms": 33.6,
+      "status": {
+        "200": 20
+      }
+    },
+    "GET /api/v1/users/staff-candidates/": {
+      "n": 20,
+      "avg_ms": 25.2,
+      "p50_ms": 24.8,
+      "p95_ms": 32.0,
+      "max_ms": 32.0,
+      "status": {
+        "200": 20
+      }
+    },
+    "GET /api/v1/users/admin/": {
+      "n": 20,
+      "avg_ms": 57.8,
+      "p50_ms": 60.3,
+      "p95_ms": 70.4,
+      "max_ms": 70.4,
+      "status": {
+        "200": 20
+      }
+    },
+    "GET /api/v1/questions/results-summary/?evaluation=all&kind=group": {
+      "n": 20,
+      "avg_ms": 31.0,
+      "p50_ms": 28.6,
+      "p95_ms": 41.0,
+      "max_ms": 41.0,
+      "status": {
+        "200": 20
+      }
+    }
+  },
+  "load": {
+    "GET /auth/me/ x5 sesiones": {
+      "n": 200,
+      "avg_ms": 63.1,
+      "p50_ms": 55.2,
+      "p95_ms": 114.2,
+      "max_ms": 284.4,
+      "status": {
+        "200": 200
+      },
+      "workers": 5,
+      "throughput_rps": 77.4
+    },
+    "GET /questions/dashboard/ x5 sesiones": {
+      "n": 100,
+      "avg_ms": 92.4,
+      "p50_ms": 78.5,
+      "p95_ms": 237.0,
+      "max_ms": 302.0,
+      "status": {
+        "200": 100
+      },
+      "workers": 5,
+      "throughput_rps": 50.3
+    }
+  }
+}

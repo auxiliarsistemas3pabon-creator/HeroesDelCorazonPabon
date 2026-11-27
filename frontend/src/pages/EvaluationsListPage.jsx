@@ -9,7 +9,7 @@ import { ALERT_ERROR, PAGE_SUBTITLE, PAGE_TITLE, TH } from '../components/ui/sty
 import { useAuth } from '../context/AuthContext'
 import { api, errorMessage } from '../lib/api'
 import { formatDay } from '../lib/dates'
-import { ratingLabel } from '../lib/ratingScales'
+import { isQualitative, ratingLabel } from '../lib/ratingScales'
 
 // Ojo: este nombre sombrea el global `URL` del navegador dentro de este módulo.
 const URL = '/questions/evaluations/'
@@ -122,7 +122,7 @@ function EvaluationDetails({ evaluation }) {
                               <li key={answer.criterion} className="flex flex-wrap justify-between gap-2">
                                 <span>{criterionNames[answer.criterion] ?? answer.criterion}</span>
                                 {/* Las escalas descriptivas guardan un número; se traduce a su etiqueta textual. */}
-                                <span className="font-medium text-app">{evaluation.rating_type.startsWith('descriptive') ? ratingLabel(evaluation.rating_type, answer.score) : answer.score}</span>
+                                <span className="font-medium text-app">{isQualitative(evaluation.rating_type) ? ratingLabel(evaluation.rating_type, answer.score) : answer.score}</span>
                               </li>
                             ))}
                           </ul>

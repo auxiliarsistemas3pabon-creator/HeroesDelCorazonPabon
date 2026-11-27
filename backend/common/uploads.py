@@ -15,6 +15,8 @@ MAX_XLSX_UNCOMPRESSED = 50 * 1024 * 1024  # contra zip bombs: ningún archivo de
 class UploadRejected(Exception):
     """El archivo no cumple las reglas de carga; el mensaje se muestra tal cual al usuario."""
 
+# El material de apoyo (videos y presentaciones) se valida y convierte en common/media_convert.py.
+
 
 def validate_upload(file, allowed=(".xlsx",)):
     """Valida `file` (UploadedFile de Django) y lo deja listo para leer desde el inicio. Lanza UploadRejected."""
